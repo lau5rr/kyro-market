@@ -25,6 +25,12 @@ async function customer(env:Env,storeId:string,a:Auth){
  await env.DB.prepare("INSERT INTO customers(id,store_id,telegram_id,first_name,username) VALUES(?,?,?,?,?) ON CONFLICT(store_id,telegram_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username")
  .bind(id,storeId,String(a.user.id),a.user.first_name||"",a.user.username||null).run();return id;
 }
+async function rateLimit(env:Env,key:string,limit:number,seconds:number):Promise<boolean>{
+ const now=Math.floor(Date.now()/1000),windowStart=Math.floor(now/seconds)*seconds;
+ await env.DB.prepare("INSERT INTO rate_limit_buckets(bucket_key,window_start,request_count) VALUES(?,?,1) ON CONFLICT(bucket_key) DO UPDATE SET request_count=CASE WHEN window_start=excluded.window_start THEN request_count+1 ELSE 1 END,window_start=excluded.window_start").bind(key,windowStart).run();
+ const row=await env.DB.prepare("SELECT request_count FROM rate_limit_buckets WHERE bucket_key=?").bind(key).first<{request_count:number}>();
+ return Number(row?.request_count||0)<=limit
+}
 async function body(req:Request){try{const n=Number(req.headers.get("content-length")||0);if(n>20000)return null;const v=await req.json() as any;return v&&typeof v==="object"&&!Array.isArray(v)?v:null}catch{return null}}
 async function cartData(env:Env,s:Store,cid:string){
  const r=await env.DB.prepare(`SELECT ci.id,ci.product_id,ci.variant_id,ci.quantity,p.title,p.price,p.image_url,v.title AS variant_title,v.attributes_json,v.stock-v.reserved AS available
@@ -85,6 +91,15 @@ async function handle(req:Request,env:Env):Promise<Response>{
  }
  if(route==="/categories"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,name,slug,parent_id FROM categories WHERE store_id=? ORDER BY sort_order,name").bind(s.id).all();return json({categories:r.results})}
  const a=await auth(req,env,s.id);
+ if(a){
+  let rule:[number,number]|null=null;
+  if(route==="/checkout")rule=[5,60];
+  else if(route.startsWith("/cart"))rule=[30,60];
+  else if(route.startsWith("/favorites"))rule=[30,60];
+  else if(route.startsWith("/admin"))rule=[60,60];
+  else if(route.endsWith("/reviews"))rule=[3,86400];
+  if(rule&&!await rateLimit(env,s.id+":"+a.user.id+":"+route.split("/").slice(0,2).join("/"),rule[0],rule[1]))return json({error:"Слишком много запросов. Попробуйте позже."},429);
+ }
  const reviewMatch=route.match(/^\/products\/([^/]+)\/reviews$/);
  if(reviewMatch&&req.method==="POST"){
   if(!a)return json({error:"Откройте магазин через Telegram"},401);
@@ -223,6 +238,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
  return json({error:"Route not found"},404)
 }
 async function deliverNotifications(env:Env):Promise<void>{
+ await env.DB.prepare("DELETE FROM rate_limit_buckets WHERE window_start<?").bind(Math.floor(Date.now()/1000)-86400).run();
  if(!env.BOT_TOKEN)return;
  const rows=await env.DB.prepare("SELECT id,recipient_telegram_id,payload_json,attempts FROM notification_outbox WHERE status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) AND attempts<5 ORDER BY created_at LIMIT 25").all();
  for(const row of (rows.results||[]) as any[]){
