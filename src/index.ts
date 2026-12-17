@@ -49,21 +49,29 @@ async function handle(req:Request,env:Env):Promise<Response>{
   const webhook=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setWebhook",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:env.PUBLIC_APP_URL.replace(/\/$/,"")+"/api/telegram/webhook",secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"]})});
   const result=await webhook.json() as any;if(!webhook.ok||!result.ok)return json({error:"Telegram webhook setup failed",description:result.description||"Telegram API error"},502);
   await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setChatMenuButton",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({menu_button:{type:"web_app",text:"Открыть магазин",web_app:{url:env.PUBLIC_APP_URL}}})});
-  await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setMyCommands",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({commands:[{command:"start",description:"Открыть магазин"},{command:"id",description:"Мой Telegram ID"},{command:"help",description:"Помощь"}]})});
+  await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setMyCommands",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({commands:[{command:"start",description:"Открыть KYRO MARKET"}]})});
   return json({ok:true,webhook_configured:true})
  }
  if(path==="/api/telegram/webhook"&&req.method==="POST"){
   if(!env.BOT_TOKEN||!env.WEBHOOK_SECRET||req.headers.get("x-telegram-bot-api-secret-token")!==env.WEBHOOK_SECRET)return json({error:"Unauthorized"},403);
   const update=await body(req),msg=update?.message,chatId=msg?.chat?.id,userId=msg?.from?.id,command=text(msg?.text,500);
-  if(!chatId)return json({ok:true});
-  let reply="Добро пожаловать в KYRO MARKET. Откройте магазин и выберите товары.";
-  if(command.startsWith("/id"))reply="Ваш Telegram ID: "+String(userId||"не определён");
-  else if(command.startsWith("/help"))reply="Нажмите кнопку «Открыть магазин», чтобы перейти в каталог. Заказы и их статусы доступны в профиле.";
+  if(!chatId||!userId||msg?.chat?.type!=="private")return json({ok:true});
   const slugArg=command.startsWith("/start ")?text(command.slice(7).split(/\s+/)[0],80):"kyro";
   const target=await env.DB.prepare("SELECT slug FROM stores WHERE slug=? AND is_active=1").bind(slugArg).first<{slug:string}>();
-  const appUrl=env.PUBLIC_APP_URL+(target?"?store="+encodeURIComponent(target.slug):"?store=kyro");
-  const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:chatId,text:reply,reply_markup:{inline_keyboard:[[{text:"Открыть магазин",web_app:{url:appUrl}}]]}})});
-  if(!response.ok)console.error("Telegram sendMessage failed",response.status);
+  const slug=target?.slug||"kyro";
+  let claimedOwner=false;
+  if(command==="/start"||command.startsWith("/start ")){
+   const claim=await env.DB.prepare("INSERT INTO store_admins(store_id,telegram_id,role) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM store_admins)").bind("store_kyro_demo",String(userId),"owner").run();
+   claimedOwner=claim.meta.changes>0;
+  }
+  const admin=await env.DB.prepare("SELECT role FROM store_admins WHERE store_id=(SELECT id FROM stores WHERE slug=? LIMIT 1) AND telegram_id=?").bind(slug,String(userId)).first<{role:string}>();
+  const appUrl=env.PUBLIC_APP_URL+"?store="+encodeURIComponent(slug);
+  const reply=claimedOwner
+   ?"Добро пожаловать в KYRO MARKET. Ваш аккаунт назначен владельцем демонстрационного магазина. В панели управления доступны товары, категории, остатки, заказы, клиенты, промокоды и настройки. Новые заказы будут приходить сюда сообщением."
+   :admin
+    ?"Добро пожаловать обратно в KYRO MARKET. Открывайте панель управления, чтобы работать с товарами, заказами и клиентами."
+    :"Добро пожаловать в KYRO MARKET. Здесь можно открыть каталог, выбрать товары, оформить заказ и отслеживать его статус в профиле. Если вы владелец магазина, создайте собственный магазин в профиле и управляйте им через панель.";
+  const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:chatId,text:reply,reply_markup:{inline_keyboard:[[{text:"Открыть магазин",web_app:{url:appUrl}}]]}})});  if(!response.ok)console.error("Telegram sendMessage failed",response.status);
   return json({ok:true})
  }
 
@@ -142,7 +150,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
    env.DB.prepare("SELECT COALESCE(SUM(total),0) total FROM orders WHERE store_id=? AND payment_status='paid'").bind(s.id).first(),
    env.DB.prepare("SELECT COUNT(*) count FROM customers WHERE store_id=?").bind(s.id).first(),
    env.DB.prepare("SELECT COUNT(*) count FROM product_variants WHERE store_id=? AND stock-reserved<=3").bind(s.id).first()]);return json({orders,revenue,customers,lowStock})}
-  if(route==="/admin/orders"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,status,payment_status,customer_name,phone,total,created_at FROM orders WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(s.id).all();return json({orders:r.results})}
+  if(route==="/admin/orders"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,status,payment_status,fulfillment_method,payment_method,customer_name,phone,delivery_address,subtotal,discount,delivery_fee,total,created_at FROM orders WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(s.id).all();return json({orders:r.results})}
   const sm=route.match(/^\/admin\/orders\/([^/]+)\/status$/);
   if(sm&&req.method==="PATCH"){const b=await body(req),next=text(b?.status,24);if(!["confirmed","processing","shipped","completed","cancelled"].includes(next))return json({error:"Invalid order status"},400);
    const id=decodeURIComponent(sm[1]),current=await env.DB.prepare("SELECT status FROM orders WHERE id=? AND store_id=?").bind(id,s.id).first<{status:string}>();
@@ -301,7 +309,7 @@ async function ensureTelegramWebhook(env:Env):Promise<void>{
   };
   await call("setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"]});
   await call("setChatMenuButton",{menu_button:{type:"web_app",text:"Открыть магазин",web_app:{url:env.PUBLIC_APP_URL}}});
-  await call("setMyCommands",{commands:[{command:"start",description:"Открыть магазин"},{command:"id",description:"Мой Telegram ID"},{command:"help",description:"Помощь"}]});
+  await call("setMyCommands",{commands:[{command:"start",description:"Открыть KYRO MARKET"}]});
   const next={...settings,telegram_webhook_configured:true,telegram_webhook_url:webhookUrl,telegram_webhook_configured_at:new Date().toISOString()};
   await env.DB.prepare("INSERT INTO store_settings(store_id,settings_json) VALUES(?,?) ON CONFLICT(store_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(storeId,JSON.stringify(next)).run();
   console.log("Telegram webhook configured");
