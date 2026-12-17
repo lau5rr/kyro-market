@@ -16,3 +16,5 @@ jobs:
       - run: npm run typecheck
       - run: node --check public/app.js
       - run: npm test
+      - run: npm audit --json > audit.json || true
+      - run: node -e 'const a=require("./audit.json"); console.log(JSON.stringify(a.metadata?.vulnerabilities)); console.log(JSON.stringify(Object.entries(a.vulnerabilities||{}).map(([name,v])=>({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable}))))'
