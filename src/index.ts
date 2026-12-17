@@ -44,7 +44,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
  if(route==="/products"&&req.method==="GET"){
   const q=(u.searchParams.get("q")||"").trim().slice(0,100),cat=u.searchParams.get("category"),page=Math.max(1,Number(u.searchParams.get("page")||1)),limit=Math.min(40,Math.max(1,Number(u.searchParams.get("limit")||20)));
   const r=await env.DB.prepare(`SELECT p.id,p.title,p.description,p.price,p.compare_at_price,p.image_url,p.category_id,
-   (SELECT v.id FROM product_variants v WHERE v.product_id=p.id AND v.store_id=p.store_id ORDER BY v.rowid LIMIT 1) variant_id,
+   (SELECT v.id FROM product_variants v WHERE v.product_id=p.id AND v.store_id=p.store_id ORDER BY (v.stock-v.reserved)>0 DESC,v.rowid LIMIT 1) variant_id,
    COALESCE((SELECT SUM(v.stock-v.reserved) FROM product_variants v WHERE v.product_id=p.id AND v.store_id=p.store_id),0) available
    FROM products p WHERE p.store_id=? AND p.is_active=1 AND (?='' OR p.title LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=?) ORDER BY p.created_at DESC LIMIT ? OFFSET ?`)
    .bind(s.id,q,q,cat||null,cat||null,limit,(page-1)*limit).all();return json({store:s,products:r.results,page,limit})
@@ -181,7 +181,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
    stmts.push(env.DB.prepare("INSERT INTO order_events(id,store_id,order_id,old_status,new_status,actor_telegram_id) VALUES(?,?,?,NULL,'new',?)").bind(crypto.randomUUID(),s.id,oid,String(a.user.id)));
    stmts.push(env.DB.prepare("DELETE FROM cart_items WHERE store_id=? AND cart_id IN (SELECT id FROM carts WHERE store_id=? AND customer_id=?)").bind(s.id,s.id,cid));
    stmts.push(env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?").bind(s.id,"new_order:"+oid,JSON.stringify({type:"new_order",order_id:oid,total:cart.subtotal,customer_name:name}),s.id));
-   await env.DB.batch(stmts);return json({ok:true,order:{id:oid,status:"new",payment_status:"pending",subtotal:cart.subtotal,total:cart.subtotal,currency:s.currency}})
+   try{await env.DB.batch(stmts)}catch(e){const replay=await env.DB.prepare("SELECT id,status,total FROM orders WHERE store_id=? AND customer_id=? AND idempotency_key=?").bind(s.id,cid,key).first();if(replay)return json({ok:true,order:replay,replayed:true});throw e}return json({ok:true,order:{id:oid,status:"new",payment_status:"pending",subtotal:cart.subtotal,total:cart.subtotal,currency:s.currency}})
   }
   if(route==="/orders"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,status,payment_status,fulfillment_method,total,created_at FROM orders WHERE store_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 50").bind(s.id,cid).all();return json({orders:r.results})}
   const om=route.match(/^\/orders\/([^/]+)$/);if(om&&req.method==="GET"){const id=decodeURIComponent(om[1]),o=await env.DB.prepare("SELECT id,status,payment_status,fulfillment_method,payment_method,customer_name,phone,delivery_address,subtotal,discount,delivery_fee,total,created_at FROM orders WHERE id=? AND store_id=? AND customer_id=?").bind(id,s.id,cid).first();if(!o)return json({error:"Order not found"},404);const items=await env.DB.prepare("SELECT title_snapshot,variant_snapshot,unit_price,quantity FROM order_items WHERE order_id=? AND store_id=?").bind(id,s.id).all();return json({order:o,items:items.results})}
