@@ -2,64 +2,89 @@
 
 Мультитенантная e-commerce платформа для Telegram Mini Apps. Стек: TypeScript, Cloudflare Workers, D1, Telegram Web Apps.
 
-## Статус
+## Текущий статус
 
-Начальный фундамент проекта: схема D1, API health/stores/catalog/categories/customer identity/admin summary и адаптивная витрина. Оформление заказов, резервирование склада, платежи и полноценная админ-панель ещё находятся в разработке — не используйте текущую сборку для приёма реальных платежей.
+В репозитории уже есть адаптивная витрина, каталог и категории, серверная корзина, избранное, оформление заказа, история заказов, базовая админская сводка и управление статусами. D1 содержит миграции `0001`–`0004` и демонстрационный магазин.
 
-## Требования
+**Платежи не подключены:** доступны только способы согласования оплаты при получении или банковским переводом. Никакого фиктивного подтверждения оплаты нет. Доставка, полноценная панель управления товарами, промокоды, уведомления из outbox, rate limiting и интеграционные тесты ещё требуют реализации. Не используйте проект для приёма реальных платежей, пока эти части не будут закончены и проверены.
 
-- Node.js 20+
-- аккаунт Cloudflare
-- Telegram-бот и его токен
+## Инфраструктура
+
+- Worker: `kyro-market`
+- D1: `kyro-market-db`
+- Demo store slug: `kyro`
+- D1 database ID уже указан в `wrangler.toml`
 
 ## Локальный запуск
 
+Требуется Node.js 20+.
+
 ```bash
 npm install
-npx wrangler d1 create kyro-market-db
-```
-
-Скопируйте выданный database_id в `wrangler.toml`, затем:
-
-```bash
-npx wrangler d1 migrations apply kyro-market-db --local
+npm run typecheck
 npm run dev
 ```
 
-Для Telegram-проверки задайте секрет:
+## Миграции
+
+```bash
+npx wrangler d1 migrations apply kyro-market-db --local
+npx wrangler d1 migrations apply kyro-market-db --remote
+```
+
+В D1 уже применены миграции `0001_initial.sql`, `0002_demo_store.sql`, `0003_atomic_order_reservations.sql` и `0004_order_status_inventory.sql`. Не запускайте SQL этих миграций вручную повторно; новые изменения добавляйте следующими файлами в `migrations/`.
+
+## Telegram
+
+1. Создайте Telegram-бота и задайте секрет Worker:
 
 ```bash
 npx wrangler secret put BOT_TOKEN
 ```
 
-## Деплой
-
-```bash
-npx wrangler d1 migrations apply kyro-market-db --remote
-npm run deploy
-```
-
-Перед публичным запуском настройте CORS под домен Mini App, rate limiting, Telegram webhook и мониторинг.
-
-## Создание первого магазина
-
-После применения миграций добавьте магазин SQL-запросом:
-
-```sql
-INSERT INTO stores (id, slug, name, description)
-VALUES ('store_kyro', 'kyro', 'KYRO STORE', 'Демонстрационный магазин KYRO MARKET');
-```
-
-Добавьте администратора, заменив Telegram ID:
+2. Установите Mini App URL в настройках бота.
+3. Добавьте Telegram ID владельца в `store_admins` для нужного магазина:
 
 ```sql
 INSERT INTO store_admins (store_id, telegram_id, role)
-VALUES ('store_kyro', 'YOUR_TELEGRAM_ID', 'owner');
+VALUES ('store_kyro_demo', 'YOUR_TELEGRAM_ID', 'owner');
 ```
 
-## Важные замечания безопасности
+API проверяет подпись Telegram `initData` на сервере. Запросы корзины, избранного, заказов и профиля доступны только из авторизованного Telegram Mini App. Не передавайте BOT_TOKEN клиенту и не храните его в Git.
 
-- API принимает Telegram initData в заголовке `x-telegram-init-data` и проверяет подпись на сервере при наличии BOT_TOKEN.
-- Не размещайте BOT_TOKEN в клиентском коде.
-- Все таблицы бизнес-данных имеют store_id; запросы каталога и панели ограничиваются ID найденного магазина.
-- Перед производственным запуском необходимы транзакционные сценарии заказа/склада, полноценная CSRF/CORS-политика, rate limiting и тесты конкурентных покупок.
+## Основные API
+
+Публичные:
+- `GET /api/health`
+- `GET /api/stores`
+- `GET /api/store/:slug/products`
+- `GET /api/store/:slug/categories`
+
+Авторизованные через `x-telegram-init-data`:
+- `GET /api/store/:slug/me`
+- `GET /api/store/:slug/cart`
+- `POST /api/store/:slug/cart/items`
+- `DELETE /api/store/:slug/cart/items/:variantId`
+- `GET|POST /api/store/:slug/favorites`
+- `DELETE /api/store/:slug/favorites/:productId`
+- `POST /api/store/:slug/checkout` (передавайте уникальный `Idempotency-Key`)
+- `GET /api/store/:slug/orders`
+- `GET /api/store/:slug/orders/:orderId`
+
+Администратор магазина:
+- `GET /api/store/:slug/admin/summary`
+- `GET /api/store/:slug/admin/orders`
+- `PATCH /api/store/:slug/admin/orders/:orderId/status`
+
+## Склад и заказы
+
+Остатки рассчитываются как `stock - reserved`. D1-триггер резервирует остаток при вставке позиции заказа. Если хотя бы одной позиции не хватает, D1 отклоняет операцию. Отмена заказа освобождает резерв, перевод в `completed` списывает зарезервированное количество. Повторное закрытие заказа блокируется условием перехода статуса.
+
+## Перед публичным запуском
+
+- Подключить и протестировать платёжные адаптеры; не считать заказ оплаченным по ответу клиента.
+- Завершить CRUD товаров/категорий, настройки магазина и управление промокодами.
+- Реализовать доставку и Telegram-обработчик notification outbox.
+- Добавить rate limiting, ограничение частоты чувствительных операций и мониторинг.
+- Добавить автоматические тесты конкурентного оформления, повторного запроса, отмены и списания остатков.
+- Проверить tenant isolation на всех CRUD и административных маршрутах.
