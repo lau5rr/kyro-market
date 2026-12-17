@@ -155,4 +155,34 @@ async function handle(req:Request,env:Env):Promise<Response>{
  }
  return json({error:"Route not found"},404)
 }
-export default {async fetch(req:Request,env:Env):Promise<Response>{try{const u=new URL(req.url);if(!u.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);return await handle(req,env)}catch(e){console.error("KYRO MARKET API error",e);if(e instanceof Error&&e.message.includes("INSUFFICIENT_STOCK"))return json({error:"Один из товаров уже закончился. Обновите корзину."},409);return json({error:"Internal server error"},500)}}};
+async function deliverNotifications(env:Env):Promise<void>{
+ if(!env.BOT_TOKEN)return;
+ const rows=await env.DB.prepare("SELECT id,recipient_telegram_id,payload_json,attempts FROM notification_outbox WHERE status='pending' AND (next_attempt_at IS NULL OR next_attempt_at<=CURRENT_TIMESTAMP) AND attempts<5 ORDER BY created_at LIMIT 25").all();
+ for(const row of (rows.results||[]) as any[]){
+  let message="Обновление заказа";
+  try{
+   const p=JSON.parse(row.payload_json||"{}");
+   if(p.type==="new_order")message="Новый заказ #"+String(p.order_id).slice(0,8)+"\nКлиент: "+String(p.customer_name||"Покупатель")+"\nСумма: "+new Intl.NumberFormat("ru-RU").format(Number(p.total)||0)+" ₽";
+   else if(p.type==="order_status")message="Заказ #"+String(p.order_id).slice(0,8)+"\nНовый статус: "+String(p.status||"обновлён");
+  }catch{}
+  try{
+   const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:row.recipient_telegram_id,text:message,disable_web_page_preview:true})});
+   const result=await response.json() as any;
+   if(response.ok&&result.ok){await env.DB.prepare("UPDATE notification_outbox SET status='sent',last_error=NULL WHERE id=? AND status='pending'").bind(row.id).run()}
+   else{
+    const err=String(result.description||"Telegram API error").slice(0,300);
+    await env.DB.prepare("UPDATE notification_outbox SET attempts=attempts+1,last_error=?,status=CASE WHEN attempts+1>=5 THEN 'failed' ELSE 'pending' END,next_attempt_at=datetime('now','+'||MIN(60,(1 << MIN(attempts+1,5)))||' minutes') WHERE id=? AND status='pending'").bind(err,row.id).run();
+   }
+  }catch(e){
+   const err=(e instanceof Error?e.message:"Network error").slice(0,300);
+   await env.DB.prepare("UPDATE notification_outbox SET attempts=attempts+1,last_error=?,status=CASE WHEN attempts+1>=5 THEN 'failed' ELSE 'pending' END,next_attempt_at=datetime('now','+'||MIN(60,(1 << MIN(attempts+1,5)))||' minutes') WHERE id=? AND status='pending'").bind(err,row.id).run();
+  }
+ }
+}
+export default {
+ async fetch(req:Request,env:Env):Promise<Response>{
+  try{const u=new URL(req.url);if(!u.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);return await handle(req,env)}
+  catch(e){console.error("KYRO MARKET API error",e);if(e instanceof Error&&e.message.includes("INSUFFICIENT_STOCK"))return json({error:"Один из товаров уже закончился. Обновите корзину."},409);return json({error:"Internal server error"},500)}
+ },
+ scheduled(_controller:ScheduledController,env:Env,ctx:ExecutionContext){ctx.waitUntil(deliverNotifications(env))}
+};
