@@ -192,6 +192,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
    stmts.push(env.DB.prepare("INSERT INTO order_events(id,store_id,order_id,old_status,new_status,actor_telegram_id) VALUES(?,?,?,NULL,'new',?)").bind(crypto.randomUUID(),s.id,oid,String(a.user.id)));
    stmts.push(env.DB.prepare("DELETE FROM cart_items WHERE store_id=? AND cart_id IN (SELECT id FROM carts WHERE store_id=? AND customer_id=?)").bind(s.id,s.id,cid));
    stmts.push(env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?").bind(s.id,"new_order:"+oid,JSON.stringify({type:"new_order",order_id:oid,total,discount,customer_name:name}),s.id));
+   stmts.push(env.DB.prepare("INSERT OR IGNORE INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM customers WHERE id=? AND store_id=?").bind(s.id,"order_created:"+oid,JSON.stringify({type:"order_created",order_id:oid,total,discount}),cid,s.id));
    try{await env.DB.batch(stmts)}catch(e){const replay=await env.DB.prepare("SELECT id,status,total FROM orders WHERE store_id=? AND customer_id=? AND idempotency_key=?").bind(s.id,cid,key).first();if(replay)return json({ok:true,order:replay,replayed:true});throw e}return json({ok:true,order:{id:oid,status:"new",payment_status:"pending",subtotal:cart.subtotal,discount,total,currency:s.currency}})
   }
   if(route==="/orders"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,status,payment_status,fulfillment_method,total,created_at FROM orders WHERE store_id=? AND customer_id=? ORDER BY created_at DESC LIMIT 50").bind(s.id,cid).all();return json({orders:r.results})}
@@ -207,6 +208,7 @@ async function deliverNotifications(env:Env):Promise<void>{
   try{
    const p=JSON.parse(row.payload_json||"{}");
    if(p.type==="new_order")message="Новый заказ #"+String(p.order_id).slice(0,8)+"\nКлиент: "+String(p.customer_name||"Покупатель")+"\nСумма: "+new Intl.NumberFormat("ru-RU").format(Number(p.total)||0)+" ₽";
+   else if(p.type==="order_created")message="Ваш заказ #"+String(p.order_id).slice(0,8)+" принят. Сумма: "+new Intl.NumberFormat("ru-RU").format(Number(p.total)||0)+" ₽";
    else if(p.type==="order_status")message="Заказ #"+String(p.order_id).slice(0,8)+"\nНовый статус: "+String(p.status||"обновлён");
   }catch{}
   try{
