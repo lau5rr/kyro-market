@@ -68,7 +68,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
    .bind(s.id,"order_status:"+id+":"+next,JSON.stringify({type:"order_status",order_id:id,status:next}),s.id).run();return json({ok:true,order_id:id,status:next})}
   if(route==="/admin/products"&&req.method==="GET"){
    const r=await env.DB.prepare(`SELECT p.id,p.title,p.slug,p.description,p.price,p.compare_at_price,p.image_url,p.category_id,p.is_active,p.created_at,
-    COALESCE(SUM(v.stock),0) stock,COALESCE(SUM(v.reserved),0) reserved,COUNT(v.id) variants
+    MIN(v.id) variant_id,COALESCE(SUM(v.stock),0) stock,COALESCE(SUM(v.reserved),0) reserved,COUNT(v.id) variants
     FROM products p LEFT JOIN product_variants v ON v.product_id=p.id AND v.store_id=p.store_id
     WHERE p.store_id=? GROUP BY p.id ORDER BY p.created_at DESC LIMIT 200`).bind(s.id).all();return json({products:r.results})
   }
