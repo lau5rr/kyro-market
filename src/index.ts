@@ -176,8 +176,8 @@ async function handle(req:Request,env:Env):Promise<Response>{
    const oid=crypto.randomUUID(),stmts:D1PreparedStatement[]=[];
    stmts.push(env.DB.prepare("INSERT INTO orders(id,store_id,customer_id,idempotency_key,status,payment_status,fulfillment_method,payment_method,customer_name,phone,delivery_address,subtotal,discount,delivery_fee,total) VALUES(?,?,?,?,'new','pending',?,?,?,?,?,?,0,0,?)")
     .bind(oid,s.id,cid,key,fulfill,pay,name,phone,fulfill==="delivery"?address:null,cart.subtotal,cart.subtotal));
-   for(const i of cart.items as any[])stmts.push(env.DB.prepare("INSERT INTO order_items(id,store_id,order_id,product_id,variant_id,title_snapshot,variant_snapshot,unit_price,quantity) SELECT ?,?,?,?,?,?,?,p.price,? FROM products p JOIN product_variants v ON v.product_id=p.id AND v.store_id=p.store_id WHERE p.id=? AND p.store_id=? AND p.is_active=1 AND v.id=?")
-    .bind(crypto.randomUUID(),s.id,oid,i.product_id,i.variant_id,i.title,i.variant_title,i.quantity,i.product_id,s.id,i.variant_id));
+   for(const i of cart.items as any[])stmts.push(env.DB.prepare("INSERT INTO order_items(id,store_id,order_id,product_id,variant_id,title_snapshot,variant_snapshot,unit_price,quantity) VALUES(?,?,?,?,?,?,?,?,?)")
+    .bind(crypto.randomUUID(),s.id,oid,i.product_id,i.variant_id,i.title,i.variant_title,i.price,i.quantity));
    stmts.push(env.DB.prepare("INSERT INTO order_events(id,store_id,order_id,old_status,new_status,actor_telegram_id) VALUES(?,?,?,NULL,'new',?)").bind(crypto.randomUUID(),s.id,oid,String(a.user.id)));
    stmts.push(env.DB.prepare("DELETE FROM cart_items WHERE store_id=? AND cart_id IN (SELECT id FROM carts WHERE store_id=? AND customer_id=?)").bind(s.id,s.id,cid));
    stmts.push(env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?").bind(s.id,"new_order:"+oid,JSON.stringify({type:"new_order",order_id:oid,total:cart.subtotal,customer_name:name}),s.id));
@@ -215,7 +215,7 @@ async function deliverNotifications(env:Env):Promise<void>{
 export default {
  async fetch(req:Request,env:Env):Promise<Response>{
   try{const u=new URL(req.url);if(!u.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);return await handle(req,env)}
-  catch(e){console.error("KYRO MARKET API error",e);if(e instanceof Error&&e.message.includes("INSUFFICIENT_STOCK"))return json({error:"Один из товаров уже закончился. Обновите корзину."},409);return json({error:"Internal server error"},500)}
+  catch(e){console.error("KYRO MARKET API error",e);if(e instanceof Error&&e.message.includes("INSUFFICIENT_STOCK"))return json({error:"Один из товаров уже закончился. Обновите корзину."},409);if(e instanceof Error&&e.message.includes("PRICE_CHANGED"))return json({error:"Цена товара изменилась. Обновите корзину и проверьте сумму."},409);if(e instanceof Error&&e.message.includes("PRODUCT_UNAVAILABLE"))return json({error:"Товар больше недоступен."},409);return json({error:"Internal server error"},500)}
  },
  scheduled(_controller:ScheduledController,env:Env,ctx:ExecutionContext){ctx.waitUntil(deliverNotifications(env))}
 };
