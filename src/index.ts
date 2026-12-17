@@ -71,6 +71,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
    :admin
     ?"Добро пожаловать обратно в KYRO MARKET. Открывайте панель управления, чтобы работать с товарами, заказами и клиентами."
     :"Добро пожаловать в KYRO MARKET. Здесь можно открыть каталог, выбрать товары, оформить заказ и отслеживать его статус в профиле. Если вы владелец магазина, создайте собственный магазин в профиле и управляйте им через панель.";
+  if(command==="/start"||command.startsWith("/start ")){try{await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setMyCommands",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({commands:[{command:"start",description:"Открыть KYRO MARKET"}]})})}catch(e){console.error("Telegram command sync failed",e)}}
   const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/sendMessage",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({chat_id:chatId,text:reply,reply_markup:{inline_keyboard:[[{text:"Открыть магазин",web_app:{url:appUrl}}]]}})});  if(!response.ok)console.error("Telegram sendMessage failed",response.status);
   return json({ok:true})
  }
