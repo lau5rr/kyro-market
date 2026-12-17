@@ -6,7 +6,7 @@
 
 В репозитории уже есть адаптивная витрина, каталог и категории, серверная корзина, избранное, оформление заказа, история заказов, базовая админская сводка и управление статусами. D1 содержит миграции `0001`–`0004` и демонстрационный магазин.
 
-**Платежи не подключены:** доступны только способы согласования оплаты при получении или банковским переводом. Никакого фиктивного подтверждения оплаты нет. Доставка, полноценная панель управления товарами, промокоды, уведомления из outbox, rate limiting и интеграционные тесты ещё требуют реализации. Не используйте проект для приёма реальных платежей, пока эти части не будут закончены и проверены.
+**Платежи не подключены:** доступны только способы согласования оплаты при получении или банковским переводом. Никакого фиктивного подтверждения оплаты нет. Автоматические платёжные и логистические адаптеры, промокоды в checkout, rate limiting и интеграционные тесты ещё требуют реализации. Базовая панель владельца, CRUD товаров/категорий, склад, отзывы и обработчик notification outbox уже добавлены. Не используйте проект для приёма реальных платежей, пока эти части не будут закончены и проверены.
 
 ## Инфраструктура
 
@@ -58,6 +58,7 @@ API проверяет подпись Telegram `initData` на сервере. �
 - `GET /api/health`
 - `GET /api/stores`
 - `GET /api/store/:slug/products`
+- `GET /api/store/:slug/products/:productId`
 - `GET /api/store/:slug/categories`
 
 Авторизованные через `x-telegram-init-data`:
@@ -75,6 +76,16 @@ API проверяет подпись Telegram `initData` на сервере. �
 - `GET /api/store/:slug/admin/summary`
 - `GET /api/store/:slug/admin/orders`
 - `PATCH /api/store/:slug/admin/orders/:orderId/status`
+- `GET|POST /api/store/:slug/admin/products`
+- `PATCH|DELETE /api/store/:slug/admin/products/:productId`
+- `PATCH /api/store/:slug/admin/products/:productId/stock`
+- `POST /api/store/:slug/admin/products/:productId/images`
+- `GET|POST /api/store/:slug/admin/categories`
+- `PATCH|DELETE /api/store/:slug/admin/categories/:categoryId`
+- `GET /api/store/:slug/admin/customers`
+- `GET|PATCH /api/store/:slug/admin/settings`
+- `GET /api/store/:slug/admin/reviews`
+- `PATCH /api/store/:slug/admin/reviews/:reviewId`
 
 ## Склад и заказы
 
