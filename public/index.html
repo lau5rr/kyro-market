@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f7f5">
+  <title>KYRO MARKET — магазин внутри Telegram</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#"><span class="brand-mark">K</span><span id="store-name">KYRO STORE</span></a>
+      <button class="icon-button" id="search-toggle" aria-label="Поиск">⌕</button>
+    </header>
+    <section class="hero">
+      <div class="hero-copy"><span class="eyebrow">НОВАЯ КОЛЛЕКЦИЯ</span><h1>Вещи,<br>которые выбирают.</h1><p>Откройте подборку нового сезона.</p><a href="#catalog" class="hero-link">Смотреть каталог <span>↗</span></a></div>
+      <div class="hero-orb"></div>
+      <span class="hero-index">01 / 03</span>
+    </section>
+    <section class="search-panel hidden" id="search-panel"><input id="search-input" type="search" placeholder="Найти товар..."><button id="search-submit">Найти</button></section>
+    <section class="section-head"><div><span class="eyebrow">ПОЗНАКОМЬТЕСЬ</span><h2>Категории</h2></div><a href="#catalog">Все товары ↗</a></section>
+    <div class="categories" id="categories"><button class="category-chip active" data-category="">Все</button></div>
+    <section id="catalog" class="catalog-section">
+      <div class="section-head"><div><span class="eyebrow">ВЫБРАННОЕ ДЛЯ ВАС</span><h2>Популярное</h2></div><span class="muted" id="product-count"></span></div>
+      <div class="product-grid" id="products"><div class="loading">Загружаем каталог…</div></div>
+    </section>
+    <nav class="bottom-nav">
+      <button class="nav-item active" data-tab="home"><span>⌂</span>Главная</button>
+      <button class="nav-item" data-tab="catalog"><span>▦</span>Каталог</button>
+      <button class="nav-item" data-tab="favorites"><span>♡</span>Избранное</button>
+      <button class="nav-item" data-tab="cart"><span>▱</span>Корзина <i id="cart-count">0</i></button>
+      <button class="nav-item" data-tab="profile"><span>◯</span>Профиль</button>
+    </nav>
+  </div>
+  <div class="toast" id="toast"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
