@@ -76,7 +76,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
       COALESCE((SELECT SUM(v.stock-v.reserved) FROM product_variants v WHERE v.product_id=p.id AND v.store_id=p.store_id),0) AS available
       FROM products p WHERE p.store_id=? AND p.is_active=1 AND (?='' OR p.title LIKE '%'||?||'%')
       AND (? IS NULL OR p.category_id=?) ORDER BY p.created_at DESC LIMIT ? OFFSET ?`)
-      .bind(store.id,q,q,category,category,limit,(page-1)*limit).all();
+      .bind(store.id,q,q,category || null,category || null,limit,(page-1)*limit).all();
     return json({ store, products: rows.results, page, limit });
   }
   if (route === "/categories" && request.method === "GET") {
@@ -85,7 +85,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   }
   if (route === "/me" && request.method === "GET") {
     if (!ctx) return json({ error: "Telegram authentication required" }, 401);
-    const customerId = `tg_${ctx.user.id}`;
+    const customerId = `${store.id}_tg_${ctx.user.id}`;
     await env.DB.prepare("INSERT INTO customers(id,store_id,telegram_id,first_name,username) VALUES(?,?,?,?,?) ON CONFLICT(store_id,telegram_id) DO UPDATE SET first_name=excluded.first_name,username=excluded.username")
       .bind(customerId,store.id,String(ctx.user.id),ctx.user.first_name || "",ctx.user.username || null).run();
     const customer = await env.DB.prepare("SELECT id,first_name,username,phone,created_at FROM customers WHERE store_id=? AND telegram_id=?").bind(store.id,String(ctx.user.id)).first();
