@@ -98,7 +98,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
   else if(route.startsWith("/favorites"))rule=[30,60];
   else if(route.startsWith("/admin"))rule=[60,60];
   else if(route.endsWith("/reviews"))rule=[3,86400];
-  if(rule&&!await rateLimit(env,s.id+":"+a.user.id+":"+route.split("/").slice(0,2).join("/"),rule[0],rule[1]))return json({error:"Слишком много запросов. Попробуйте позже."},429);
+  if(rule&&!await rateLimit(env,s.id+":"+a.user.id+":"+(route.endsWith("/reviews")?route:route.split("/").slice(0,2).join("/")),rule[0],rule[1]))return json({error:"Слишком много запросов. Попробуйте позже."},429);
  }
  const reviewMatch=route.match(/^\/products\/([^/]+)\/reviews$/);
  if(reviewMatch&&req.method==="POST"){
