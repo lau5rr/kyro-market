@@ -49,6 +49,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
   const webhook=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setWebhook",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({url:env.PUBLIC_APP_URL.replace(/\/$/,"")+"/api/telegram/webhook",secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"]})});
   const result=await webhook.json() as any;if(!webhook.ok||!result.ok)return json({error:"Telegram webhook setup failed",description:result.description||"Telegram API error"},502);
   await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setChatMenuButton",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({menu_button:{type:"web_app",text:"Открыть магазин",web_app:{url:env.PUBLIC_APP_URL}}})});
+  await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/setMyCommands",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({commands:[{command:"start",description:"Открыть магазин"},{command:"id",description:"Мой Telegram ID"},{command:"help",description:"Помощь"}]})});
   return json({ok:true,webhook_configured:true})
  }
  if(path==="/api/telegram/webhook"&&req.method==="POST"){
