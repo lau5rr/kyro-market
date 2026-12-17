@@ -49,8 +49,31 @@ async function handle(req:Request,env:Env):Promise<Response>{
    FROM products p WHERE p.store_id=? AND p.is_active=1 AND (?='' OR p.title LIKE '%'||?||'%') AND (? IS NULL OR p.category_id=?) ORDER BY p.created_at DESC LIMIT ? OFFSET ?`)
    .bind(s.id,q,q,cat||null,cat||null,limit,(page-1)*limit).all();return json({store:s,products:r.results,page,limit})
  }
+ const productDetail=route.match(/^\/products\/([^/]+)$/);
+ if(productDetail&&req.method==="GET"){
+  const id=decodeURIComponent(productDetail[1]),product=await env.DB.prepare("SELECT id,title,description,price,compare_at_price,image_url,category_id FROM products WHERE id=? AND store_id=? AND is_active=1").bind(id,s.id).first();
+  if(!product)return json({error:"Product not found"},404);
+  const [variants,images,reviews,rating]=await Promise.all([
+   env.DB.prepare("SELECT id,title,attributes_json,stock-reserved AS available FROM product_variants WHERE product_id=? AND store_id=?").bind(id,s.id).all(),
+   env.DB.prepare("SELECT image_url,sort_order FROM product_images WHERE product_id=? AND store_id=? ORDER BY sort_order").bind(id,s.id).all(),
+   env.DB.prepare("SELECT r.rating,r.review_text,r.created_at,c.first_name FROM product_reviews r JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.product_id=? AND r.store_id=? AND r.is_approved=1 ORDER BY r.created_at DESC LIMIT 30").bind(id,s.id).all(),
+   env.DB.prepare("SELECT ROUND(AVG(rating),1) average,COUNT(*) count FROM product_reviews WHERE product_id=? AND store_id=? AND is_approved=1").bind(id,s.id).first()
+  ]);
+  return json({product,variants:variants.results,images:images.results,reviews:reviews.results,rating})
+ }
  if(route==="/categories"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,name,slug,parent_id FROM categories WHERE store_id=? ORDER BY sort_order,name").bind(s.id).all();return json({categories:r.results})}
  const a=await auth(req,env,s.id);
+ const reviewMatch=route.match(/^\/products\/([^/]+)\/reviews$/);
+ if(reviewMatch&&req.method==="POST"){
+  if(!a)return json({error:"Откройте магазин через Telegram"},401);
+  const cid=await customer(env,s.id,a),pid=decodeURIComponent(reviewMatch[1]),b=await body(req),rating=Number(b?.rating),review=text(b?.review_text,2000);
+  if(!Number.isInteger(rating)||rating<1||rating>5)return json({error:"Оценка должна быть от 1 до 5"},400);
+  const bought=await env.DB.prepare("SELECT 1 ok FROM orders o JOIN order_items i ON i.order_id=o.id AND i.store_id=o.store_id WHERE o.store_id=? AND o.customer_id=? AND o.status='completed' AND i.product_id=? LIMIT 1").bind(s.id,cid,pid).first();
+  if(!bought)return json({error:"Оставить отзыв можно после завершённого заказа"},403);
+  const r=await env.DB.prepare("INSERT OR IGNORE INTO product_reviews(id,store_id,product_id,customer_id,rating,review_text) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),s.id,pid,cid,rating,review).run();
+  return r.meta.changes?json({ok:true,moderation:"pending"}):json({error:"Вы уже оставили отзыв"},409)
+ }
+
  if(route==="/me"&&req.method==="GET"){if(!a)return json({error:"Откройте магазин через Telegram"},401);const cid=await customer(env,s.id,a);const c=await env.DB.prepare("SELECT id,first_name,username,phone,created_at FROM customers WHERE id=? AND store_id=?").bind(cid,s.id).first();return json({customer:c,role:a.role})}
  if(route.startsWith("/admin")){
   if(!a?.role)return json({error:"Admin access required"},403);
@@ -71,6 +94,9 @@ async function handle(req:Request,env:Env):Promise<Response>{
    const eventKey="order_status:"+id+":"+next,payload=JSON.stringify({type:"order_status",order_id:id,status:next});
    await env.DB.prepare("INSERT OR IGNORE INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=? UNION ALL SELECT lower(hex(randomblob(16))),?,?,c.telegram_id,? FROM orders o JOIN customers c ON c.id=o.customer_id AND c.store_id=o.store_id WHERE o.id=? AND o.store_id=?")
    .bind(s.id,eventKey,payload,s.id,s.id,eventKey,payload,id,s.id).run();return json({ok:true,order_id:id,status:next})}
+  if(route==="/admin/reviews"&&req.method==="GET"){const r=await env.DB.prepare("SELECT r.id,r.product_id,p.title product_title,r.rating,r.review_text,r.created_at,c.first_name FROM product_reviews r JOIN products p ON p.id=r.product_id AND p.store_id=r.store_id JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.store_id=? ORDER BY r.is_approved,r.created_at DESC LIMIT 200").bind(s.id).all();return json({reviews:r.results})}
+  const reviewAdminMatch=route.match(/^\/admin\/reviews\/([^/]+)$/);
+  if(reviewAdminMatch&&req.method==="PATCH"){const b=await body(req),approved=Boolean(b?.approved),r=await env.DB.prepare("UPDATE product_reviews SET is_approved=? WHERE id=? AND store_id=?").bind(approved?1:0,decodeURIComponent(reviewAdminMatch[1]),s.id).run();return r.meta.changes?json({ok:true}):json({error:"Review not found"},404)}
   if(route==="/admin/products"&&req.method==="GET"){
    const r=await env.DB.prepare(`SELECT p.id,p.title,p.slug,p.description,p.price,p.compare_at_price,p.image_url,p.category_id,p.is_active,p.created_at,
     MIN(v.id) variant_id,COALESCE(SUM(v.stock),0) stock,COALESCE(SUM(v.reserved),0) reserved,COUNT(v.id) variants
@@ -89,6 +115,8 @@ async function handle(req:Request,env:Env):Promise<Response>{
     env.DB.prepare("INSERT INTO stock_movements(id,store_id,variant_id,delta,reason) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),s.id,vid,stock,"initial_stock")
    ]);return json({ok:true,product_id:pid,variant_id:vid},201)
   }
+  const productImagesMatch=route.match(/^\/admin\/products\/([^/]+)\/images$/);
+  if(productImagesMatch&&req.method==="POST"){const pid=decodeURIComponent(productImagesMatch[1]),b=await body(req),image=text(b?.image_url,1000);try{if(new URL(image).protocol!=="https:")throw 0}catch{return json({error:"Image URL must use HTTPS"},400)}const exists=await env.DB.prepare("SELECT id FROM products WHERE id=? AND store_id=?").bind(pid,s.id).first();if(!exists)return json({error:"Product not found"},404);const id=crypto.randomUUID();await env.DB.prepare("INSERT INTO product_images(id,store_id,product_id,image_url,sort_order) VALUES(?,?,?,?,?)").bind(id,s.id,pid,image,Number(b?.sort_order)||0).run();return json({ok:true,id},201)}
   const productMatch=route.match(/^\/admin\/products\/([^/]+)$/);
   if(productMatch&&req.method==="PATCH"){
    const id=decodeURIComponent(productMatch[1]),b=await body(req),title=text(b?.title,160),description=text(b?.description,4000),price=Number(b?.price),compare=b?.compare_at_price===""||b?.compare_at_price==null?null:Number(b.compare_at_price),categoryId=text(b?.category_id,100);
