@@ -32,7 +32,7 @@ npx wrangler d1 migrations apply kyro-market-db --local
 npx wrangler d1 migrations apply kyro-market-db --remote
 ```
 
-В подключённой D1 уже применены `0001_initial.sql`, `0002_demo_store.sql`, `0003_atomic_order_reservations.sql`, `0004_order_status_inventory.sql`, `0005_notification_retries.sql`, `0006_product_media_reviews.sql`, `0007_checkout_price_guard.sql`, `0008_active_product_checkout_guard.sql`, `0009_checkout_promocodes.sql` `0010_api_rate_limits.sql` и `0011_inventory_ledger_semantics.sql`. Не запускайте их SQL вручную повторно. Новые изменения добавляйте следующими файлами в `migrations/`.
+В подключённой D1 уже применены `0001_initial.sql`, `0002_demo_store.sql`, `0003_atomic_order_reservations.sql`, `0004_order_status_inventory.sql`, `0005_notification_retries.sql`, `0006_product_media_reviews.sql`, `0007_checkout_price_guard.sql`, `0008_active_product_checkout_guard.sql`, `0009_checkout_promocodes.sql`, `0010_api_rate_limits.sql` и `0011_inventory_ledger_semantics.sql`. Не запускайте их SQL вручную повторно. Новые изменения добавляйте следующими файлами в `migrations/`.
 
 ## Telegram
 
