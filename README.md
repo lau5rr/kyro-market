@@ -34,6 +34,12 @@ npx wrangler d1 migrations apply kyro-market-db --remote
 
 В подключённой D1 уже применены `0001_initial.sql`, `0002_demo_store.sql`, `0003_atomic_order_reservations.sql`, `0004_order_status_inventory.sql`, `0005_notification_retries.sql`, `0006_product_media_reviews.sql`, `0007_checkout_price_guard.sql`, `0008_active_product_checkout_guard.sql`, `0009_checkout_promocodes.sql`, `0010_api_rate_limits.sql` и `0011_inventory_ledger_semantics.sql`. Не запускайте их SQL вручную повторно. Новые изменения добавляйте следующими файлами в `migrations/`.
 
+## Деплой
+
+В репозитории есть ручной GitHub Actions workflow **Deploy**. Добавьте repository secret `CLOUDFLARE_API_TOKEN` (токен с правом редактирования Workers) в GitHub → Settings → Secrets and variables → Actions, затем запустите Actions → Deploy → Run workflow. Workflow проверит типы, frontend JS, тесты и npm audit перед публикацией Worker и статических файлов.
+
+После деплоя задайте в Cloudflare Worker secrets `BOT_TOKEN` и `WEBHOOK_SECRET`. Затем выполните Telegram setup команду из раздела ниже.
+
 ## Telegram
 
 1. Создайте Telegram-бота и задайте секреты Worker:
