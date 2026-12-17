@@ -1,3 +1,4 @@
+import { calculatePromoDiscount } from "./pricing";
 export interface Env { DB:D1Database; ASSETS:Fetcher; BOT_TOKEN?:string; WEBHOOK_SECRET?:string; PUBLIC_APP_URL?:string; APP_NAME:string; ENVIRONMENT:string }
 type TgUser={id:number;first_name?:string;username?:string};
 type Auth={user:TgUser;role:string|null};
@@ -220,7 +221,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
    const prior=await env.DB.prepare("SELECT id,status,total FROM orders WHERE store_id=? AND customer_id=? AND idempotency_key=?").bind(s.id,cid,key).first();if(prior)return json({ok:true,order:prior,replayed:true});
    const cart=await cartData(env,s,cid);if(!cart.items.length)return json({error:"Корзина пуста"},400);
    let promoId:string|null=null,discount=0;
-   if(promoCode){const promo=await env.DB.prepare("SELECT id,discount_type,discount_value,min_order_amount FROM promo_codes WHERE store_id=? AND code=? AND is_active=1 AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND (max_uses IS NULL OR used_count<max_uses)").bind(s.id,promoCode).first<{id:string;discount_type:string;discount_value:number;min_order_amount:number}>();if(!promo)return json({error:"Промокод недействителен или уже исчерпан"},400);if(cart.subtotal<promo.min_order_amount)return json({error:"Минимальная сумма заказа для промокода не достигнута"},400);promoId=promo.id;discount=promo.discount_type==="percent"?Math.min(cart.subtotal,Math.floor(cart.subtotal*Math.min(100,promo.discount_value)/100)):Math.min(cart.subtotal,promo.discount_value)}
+   if(promoCode){const promo=await env.DB.prepare("SELECT id,discount_type,discount_value,min_order_amount FROM promo_codes WHERE store_id=? AND code=? AND is_active=1 AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP) AND (max_uses IS NULL OR used_count<max_uses)").bind(s.id,promoCode).first<{id:string;discount_type:string;discount_value:number;min_order_amount:number}>();if(!promo)return json({error:"Промокод недействителен или уже исчерпан"},400);if(cart.subtotal<promo.min_order_amount)return json({error:"Минимальная сумма заказа для промокода не достигнута"},400);promoId=promo.id;discount=calculatePromoDiscount(cart.subtotal,promo.discount_type as "percent"|"fixed",promo.discount_value)}
    const total=cart.subtotal-discount,oid=crypto.randomUUID(),stmts:D1PreparedStatement[]=[];
    stmts.push(env.DB.prepare("INSERT INTO orders(id,store_id,customer_id,idempotency_key,status,payment_status,fulfillment_method,payment_method,customer_name,phone,delivery_address,subtotal,discount,delivery_fee,total,promo_code_id) VALUES(?,?,?,?,'new','pending',?,?,?,?,?,?,?,?,?,?)")
     .bind(oid,s.id,cid,key,fulfill,pay,name,phone,fulfill==="delivery"?address:null,cart.subtotal,discount,0,total,promoId));
