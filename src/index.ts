@@ -62,10 +62,15 @@ async function handle(req:Request,env:Env):Promise<Response>{
   if(route==="/admin/orders"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,status,payment_status,customer_name,phone,total,created_at FROM orders WHERE store_id=? ORDER BY created_at DESC LIMIT 100").bind(s.id).all();return json({orders:r.results})}
   const sm=route.match(/^\/admin\/orders\/([^/]+)\/status$/);
   if(sm&&req.method==="PATCH"){const b=await body(req),next=text(b?.status,24);if(!["confirmed","processing","shipped","completed","cancelled"].includes(next))return json({error:"Invalid order status"},400);
-   const id=decodeURIComponent(sm[1]),r=await env.DB.prepare("UPDATE orders SET status=? WHERE id=? AND store_id=? AND status NOT IN ('cancelled','completed')").bind(next,id,s.id).run();
-   if(!r.meta.changes)return json({error:"Order not found or already closed"},409);
-   await env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?")
-   .bind(s.id,"order_status:"+id+":"+next,JSON.stringify({type:"order_status",order_id:id,status:next}),s.id).run();return json({ok:true,order_id:id,status:next})}
+   const id=decodeURIComponent(sm[1]),current=await env.DB.prepare("SELECT status FROM orders WHERE id=? AND store_id=?").bind(id,s.id).first<{status:string}>();
+   if(!current)return json({error:"Order not found"},404);
+   const transitions:Record<string,string[]>={new:["confirmed","cancelled"],confirmed:["processing","cancelled"],processing:["shipped","completed","cancelled"],shipped:["completed","cancelled"]};
+   if(!transitions[current.status]?.includes(next))return json({error:"Недопустимый переход статуса заказа"},409);
+   const r=await env.DB.prepare("UPDATE orders SET status=? WHERE id=? AND store_id=? AND status=?").bind(next,id,s.id,current.status).run();
+   if(!r.meta.changes)return json({error:"Order status changed; refresh and retry"},409);
+   const eventKey="order_status:"+id+":"+next,payload=JSON.stringify({type:"order_status",order_id:id,status:next});
+   await env.DB.prepare("INSERT OR IGNORE INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=? UNION ALL SELECT lower(hex(randomblob(16))),?,?,c.telegram_id,? FROM orders o JOIN customers c ON c.id=o.customer_id AND c.store_id=o.store_id WHERE o.id=? AND o.store_id=?")
+   .bind(s.id,eventKey,payload,s.id,s.id,eventKey,payload,id,s.id).run();return json({ok:true,order_id:id,status:next})}
   if(route==="/admin/products"&&req.method==="GET"){
    const r=await env.DB.prepare(`SELECT p.id,p.title,p.slug,p.description,p.price,p.compare_at_price,p.image_url,p.category_id,p.is_active,p.created_at,
     MIN(v.id) variant_id,COALESCE(SUM(v.stock),0) stock,COALESCE(SUM(v.reserved),0) reserved,COUNT(v.id) variants
