@@ -110,6 +110,8 @@ async function handle(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     try {
+      const url = new URL(request.url);
+      if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
       const response = await handle(request, env);
       return withCors(response);
     } catch (error) {
