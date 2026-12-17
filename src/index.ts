@@ -74,7 +74,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
  if(path==="/api/stores"&&req.method==="POST"){
   const user=env.BOT_TOKEN?await telegramUser(req.headers.get("x-telegram-init-data")||"",env.BOT_TOKEN):null;if(!user)return json({error:"Откройте KYRO MARKET через Telegram"},401);
   if(!await rateLimit(env,"create-store:"+user.id,3,3600))return json({error:"Лимит создания магазинов исчерпан. Попробуйте позже."},429);
-  const b=await body(req),name=text(b?.name,120),description=text(b?.description,1000),currency=text(b?.currency,3).toUpperCase();
+  const b=await body(req),name=text(b?.name,120),description=text(b?.description,1000),currency=(text(b?.currency,3)||"RUB").toUpperCase();
   let slug=text(b?.slug,50).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
   if(!slug&&name)slug=name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,38);
   if(!slug)slug="store-"+crypto.randomUUID().slice(0,8);
