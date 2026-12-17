@@ -66,6 +66,56 @@ async function handle(req:Request,env:Env):Promise<Response>{
    if(!r.meta.changes)return json({error:"Order not found or already closed"},409);
    await env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?")
    .bind(s.id,"order_status:"+id+":"+next,JSON.stringify({type:"order_status",order_id:id,status:next}),s.id).run();return json({ok:true,order_id:id,status:next})}
+  if(route==="/admin/products"&&req.method==="GET"){
+   const r=await env.DB.prepare(`SELECT p.id,p.title,p.slug,p.description,p.price,p.compare_at_price,p.image_url,p.category_id,p.is_active,p.created_at,
+    COALESCE(SUM(v.stock),0) stock,COALESCE(SUM(v.reserved),0) reserved,COUNT(v.id) variants
+    FROM products p LEFT JOIN product_variants v ON v.product_id=p.id AND v.store_id=p.store_id
+    WHERE p.store_id=? GROUP BY p.id ORDER BY p.created_at DESC LIMIT 200`).bind(s.id).all();return json({products:r.results})
+  }
+  if(route==="/admin/products"&&req.method==="POST"){
+   const b=await body(req),title=text(b?.title,160),description=text(b?.description,4000),price=Number(b?.price),stock=Number(b?.stock??0),compare=b?.compare_at_price===""||b?.compare_at_price==null?null:Number(b.compare_at_price),categoryId=text(b?.category_id,100),variantTitle=text(b?.variant_title,120)||"Стандартный",sku=text(b?.sku,100);
+   let image=text(b?.image_url,1000);if(image){try{if(new URL(image).protocol!=="https:")throw 0}catch{return json({error:"Image URL must use HTTPS"},400)}}
+   if(!title||!Number.isSafeInteger(price)||price<0||!Number.isInteger(stock)||stock<0||stock>1000000||(compare!==null&&(!Number.isSafeInteger(compare)||compare<price)))return json({error:"Проверьте название, цену и остаток"},400);
+   if(categoryId&&!await env.DB.prepare("SELECT id FROM categories WHERE id=? AND store_id=?").bind(categoryId,s.id).first())return json({error:"Category not found"},404);
+   const pid=crypto.randomUUID(),vid=crypto.randomUUID(),slug=(text(b?.slug,100)||title.toLowerCase().replace(/[^a-z0-9а-яё]+/gi,"-").replace(/^-|-$/g,"")||"product").slice(0,100)+"-"+pid.slice(0,6);
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO products(id,store_id,category_id,title,slug,description,price,compare_at_price,image_url) VALUES(?,?,?,?,?,?,?,?,?)").bind(pid,s.id,categoryId||null,title,slug,description,price,compare,image||null),
+    env.DB.prepare("INSERT INTO product_variants(id,store_id,product_id,sku,title,stock,reserved) VALUES(?,?,?,?,?,?,0)").bind(vid,s.id,pid,sku||null,variantTitle,stock),
+    env.DB.prepare("INSERT INTO stock_movements(id,store_id,variant_id,delta,reason) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),s.id,vid,stock,"initial_stock")
+   ]);return json({ok:true,product_id:pid,variant_id:vid},201)
+  }
+  const productMatch=route.match(/^\/admin\/products\/([^/]+)$/);
+  if(productMatch&&req.method==="PATCH"){
+   const id=decodeURIComponent(productMatch[1]),b=await body(req),title=text(b?.title,160),description=text(b?.description,4000),price=Number(b?.price),compare=b?.compare_at_price===""||b?.compare_at_price==null?null:Number(b.compare_at_price),categoryId=text(b?.category_id,100);
+   let image=text(b?.image_url,1000);if(image){try{if(new URL(image).protocol!=="https:")throw 0}catch{return json({error:"Image URL must use HTTPS"},400)}}
+   if(!title||!Number.isSafeInteger(price)||price<0||(compare!==null&&(!Number.isSafeInteger(compare)||compare<price)))return json({error:"Invalid product data"},400);
+   if(categoryId&&!await env.DB.prepare("SELECT id FROM categories WHERE id=? AND store_id=?").bind(categoryId,s.id).first())return json({error:"Category not found"},404);
+   const r=await env.DB.prepare("UPDATE products SET category_id=?,title=?,description=?,price=?,compare_at_price=?,image_url=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=?")
+    .bind(categoryId||null,title,description,price,compare,image||null,id,s.id).run();return r.meta.changes?json({ok:true}):json({error:"Product not found"},404)
+  }
+  if(productMatch&&req.method==="DELETE"){const r=await env.DB.prepare("UPDATE products SET is_active=0,updated_at=CURRENT_TIMESTAMP WHERE id=? AND store_id=?").bind(decodeURIComponent(productMatch[1]),s.id).run();return r.meta.changes?json({ok:true}):json({error:"Product not found"},404)}
+  const stockMatch=route.match(/^\/admin\/products\/([^/]+)\/stock$/);
+  if(stockMatch&&req.method==="PATCH"){
+   const pid=decodeURIComponent(stockMatch[1]),b=await body(req),vid=text(b?.variant_id,100),stock=Number(b?.stock);
+   if(!vid||!Number.isInteger(stock)||stock<0||stock>1000000)return json({error:"Invalid stock value"},400);
+   const oldStock=await env.DB.prepare("SELECT stock,reserved FROM product_variants WHERE id=? AND product_id=? AND store_id=?").bind(vid,pid,s.id).first<{stock:number;reserved:number}>();
+   if(!oldStock)return json({error:"Variant not found"},404);if(stock<oldStock.reserved)return json({error:"Остаток не может быть меньше уже зарезервированного количества"},409);
+   await env.DB.batch([
+    env.DB.prepare("UPDATE product_variants SET stock=? WHERE id=? AND product_id=? AND store_id=?").bind(stock,vid,pid,s.id),
+    env.DB.prepare("INSERT INTO stock_movements(id,store_id,variant_id,delta,reason) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),s.id,vid,stock-oldStock.stock,"manual_adjustment")
+   ]);return json({ok:true,stock,reserved:oldStock.reserved,available:stock-oldStock.reserved})
+  }
+  if(route==="/admin/categories"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,name,slug,parent_id,sort_order FROM categories WHERE store_id=? ORDER BY sort_order,name").bind(s.id).all();return json({categories:r.results})}
+  if(route==="/admin/categories"&&req.method==="POST"){
+   const b=await body(req),name=text(b?.name,100),slug=text(b?.slug,100).toLowerCase().replace(/[^a-z0-9-]+/g,"-")||"category-"+crypto.randomUUID().slice(0,6);if(!name)return json({error:"Category name required"},400);
+   const id=crypto.randomUUID();await env.DB.prepare("INSERT INTO categories(id,store_id,name,slug,sort_order) VALUES(?,?,?,?,?)").bind(id,s.id,name,slug,Number(b?.sort_order)||0).run();return json({ok:true,id},201)
+  }
+  const categoryMatch=route.match(/^\/admin\/categories\/([^/]+)$/);
+  if(categoryMatch&&req.method==="PATCH"){const b=await body(req),name=text(b?.name,100),slug=text(b?.slug,100).toLowerCase().replace(/[^a-z0-9-]+/g,"-"),id=decodeURIComponent(categoryMatch[1]);if(!name||!slug)return json({error:"Invalid category"},400);const r=await env.DB.prepare("UPDATE categories SET name=?,slug=?,sort_order=? WHERE id=? AND store_id=?").bind(name,slug,Number(b?.sort_order)||0,id,s.id).run();return r.meta.changes?json({ok:true}):json({error:"Category not found"},404)}
+  if(categoryMatch&&req.method==="DELETE"){const r=await env.DB.prepare("DELETE FROM categories WHERE id=? AND store_id=?").bind(decodeURIComponent(categoryMatch[1]),s.id).run();return r.meta.changes?json({ok:true}):json({error:"Category not found"},404)}
+  if(route==="/admin/customers"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,telegram_id,first_name,username,phone,created_at FROM customers WHERE store_id=? ORDER BY created_at DESC LIMIT 200").bind(s.id).all();return json({customers:r.results})}
+  if(route==="/admin/settings"&&req.method==="GET"){const r=await env.DB.prepare("SELECT settings_json FROM store_settings WHERE store_id=?").bind(s.id).first<{settings_json:string}>();let settings={};try{settings=JSON.parse(r?.settings_json||"{}")}catch{}return json({settings})}
+  if(route==="/admin/settings"&&req.method==="PATCH"){const b=await body(req);if(!b)return json({error:"Invalid settings"},400);const allowed={store_description:text(b.store_description,1000),contact_phone:text(b.contact_phone,40),delivery_note:text(b.delivery_note,1000)};await env.DB.prepare("INSERT INTO store_settings(store_id,settings_json,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) ON CONFLICT(store_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(s.id,JSON.stringify(allowed)).run();return json({ok:true,settings:allowed})}
   return json({error:"Admin route not found"},404)
  }
  if(route.startsWith("/cart")||route.startsWith("/favorites")||route.startsWith("/orders")||route==="/checkout"){
