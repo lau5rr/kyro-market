@@ -36,14 +36,18 @@ npx wrangler d1 migrations apply kyro-market-db --remote
 
 ## Telegram
 
-1. Создайте Telegram-бота и задайте секрет Worker:
+1. Создайте Telegram-бота и задайте секреты Worker:
 
 ```bash
 npx wrangler secret put BOT_TOKEN
+npx wrangler secret put WEBHOOK_SECRET
 ```
 
-2. Установите Mini App URL в настройках бота.
-3. Добавьте Telegram ID владельца в `store_admins`:
+2. Укажите публичный URL Worker в `wrangler.toml` как `PUBLIC_APP_URL`, затем разверните Worker. Защищённый endpoint настройки webhook: `POST /api/telegram/setup` с заголовком `x-setup-secret`, значение которого совпадает с `WEBHOOK_SECRET`.
+
+3. Напишите боту `/id`, чтобы получить свой Telegram ID.
+
+4. Добавьте Telegram ID владельца в `store_admins`:
 
 ```sql
 INSERT INTO store_admins (store_id, telegram_id, role)
