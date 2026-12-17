@@ -51,7 +51,7 @@ npx wrangler secret put WEBHOOK_SECRET
 
 2. Публичный URL уже указан в `wrangler.toml` как `PUBLIC_APP_URL`. После деплоя настройте webhook командой `curl -X POST https://kyro-market.diniabariev.workers.dev/api/telegram/setup -H 'x-setup-secret: ВАШ_WEBHOOK_SECRET'`.
 
-3. Напишите боту `/id`, чтобы получить свой Telegram ID.
+3. Откройте бота и отправьте `/start`. Если таблица `store_admins` пуста, первый приватный пользователь, запустивший бота, автоматически получает роль владельца демонстрационного магазина.
 
 4. Добавьте Telegram ID владельца в `store_admins`:
 
