@@ -67,6 +67,27 @@ async function handle(req:Request,env:Env):Promise<Response>{
   return json({ok:true})
  }
 
+ if(path==="/api/my-stores"&&req.method==="GET"){
+  const user=env.BOT_TOKEN?await telegramUser(req.headers.get("x-telegram-init-data")||"",env.BOT_TOKEN):null;if(!user)return json({error:"Откройте KYRO MARKET через Telegram"},401);
+  const r=await env.DB.prepare("SELECT s.id,s.slug,s.name,s.description,s.currency,sa.role FROM stores s JOIN store_admins sa ON sa.store_id=s.id WHERE sa.telegram_id=? AND s.is_active=1 ORDER BY s.created_at DESC").bind(String(user.id)).all();return json({stores:r.results})
+ }
+ if(path==="/api/stores"&&req.method==="POST"){
+  const user=env.BOT_TOKEN?await telegramUser(req.headers.get("x-telegram-init-data")||"",env.BOT_TOKEN):null;if(!user)return json({error:"Откройте KYRO MARKET через Telegram"},401);
+  if(!await rateLimit(env,"create-store:"+user.id,3,3600))return json({error:"Лимит создания магазинов исчерпан. Попробуйте позже."},429);
+  const b=await body(req),name=text(b?.name,120),description=text(b?.description,1000),currency=text(b?.currency,3).toUpperCase();
+  let slug=text(b?.slug,50).toLowerCase().replace(/[^a-z0-9-]/g,"-").replace(/-+/g,"-").replace(/^-|-$/g,"");
+  if(!slug&&name)slug=name.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,38);
+  if(!slug)slug="store-"+crypto.randomUUID().slice(0,8);
+  if(!name||slug.length<3||slug.length>50||! /^[a-z0-9][a-z0-9-]+$/.test(slug)||!/^[A-Z]{3}$/.test(currency||"RUB"))return json({error:"Проверьте название, ссылку магазина и валюту"},400);
+  const owned=await env.DB.prepare("SELECT COUNT(*) count FROM store_admins WHERE telegram_id=? AND role='owner'").bind(String(user.id)).first<{count:number}>();if(Number(owned?.count||0)>=10)return json({error:"Можно создать не более 10 магазинов"},409);
+  const id=crypto.randomUUID();
+  try{await env.DB.batch([
+   env.DB.prepare("INSERT INTO stores(id,slug,name,description,currency) VALUES(?,?,?,?,?)").bind(id,slug,name,description,currency),
+   env.DB.prepare("INSERT INTO store_admins(store_id,telegram_id,role) VALUES(?,?,'owner')").bind(id,String(user.id)),
+   env.DB.prepare("INSERT INTO store_settings(store_id,settings_json) VALUES(?,?)").bind(id,JSON.stringify({}))
+  ])}catch(e){if(e instanceof Error&&e.message.toLowerCase().includes("unique"))return json({error:"Такая ссылка магазина уже занята"},409);throw e}
+  return json({ok:true,store:{id,slug,name,currency,role:"owner"}},201)
+ }
  if(path==="/api/stores"&&req.method==="GET"){const r=await env.DB.prepare("SELECT id,slug,name,description,logo_url,currency FROM stores WHERE is_active=1 ORDER BY created_at DESC").all();return json({stores:r.results})}
  const m=path.match(/^\/api\/store\/([^/]+)(.*)$/);if(!m)return json({error:"Route not found"},404);
  const slug=decodeURIComponent(m[1]),route=m[2]||"/";
