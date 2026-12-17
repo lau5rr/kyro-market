@@ -9,8 +9,8 @@ async function telegramUser(data:string,token:string):Promise<TgUser|null>{
  const p=new URLSearchParams(data),hash=p.get("hash")||"",date=Number(p.get("auth_date"));
  if(!/^[a-f0-9]{64}$/i.test(hash)||!Number.isFinite(date)||Date.now()/1000-date>86400||date>Date.now()/1000+60)return null;
  p.delete("hash");const check=[...p.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>k+"="+v).join("\n");
- const enc=new TextEncoder(),base=await crypto.subtle.importKey("raw",enc.encode("WebAppData"),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
- const secret=await crypto.subtle.sign("HMAC",base,enc.encode(token));
+ const enc=new TextEncoder(),base=await crypto.subtle.importKey("raw",enc.encode(token),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const secret=await crypto.subtle.sign("HMAC",base,enc.encode("WebAppData"));
  const key=await crypto.subtle.importKey("raw",secret,{name:"HMAC",hash:"SHA-256"},false,["sign"]);
  const sig=[...new Uint8Array(await crypto.subtle.sign("HMAC",key,enc.encode(check)))].map(x=>x.toString(16).padStart(2,"0")).join("");
  let diff=0;for(let i=0;i<64;i++)diff|=sig.charCodeAt(i)^hash.toLowerCase().charCodeAt(i);if(diff)return null;
