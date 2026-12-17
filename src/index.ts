@@ -301,12 +301,17 @@ async function ensureTelegramWebhook(env:Env):Promise<void>{
   const row=await env.DB.prepare("SELECT settings_json FROM store_settings WHERE store_id=?").bind(storeId).first<{settings_json:string}>();
   let settings:Record<string,unknown>={};
   try{settings=JSON.parse(row?.settings_json||"{}")}catch{}
-  if(settings.telegram_webhook_configured===true&&settings.telegram_webhook_url===webhookUrl)return;
   const call=async(method:string,payload:unknown)=>{
    const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
    const result=await response.json() as {ok?:boolean;description?:string};
    if(!response.ok||!result.ok)throw new Error(method+": "+(result.description||"Telegram API error"));
   };
+  if(settings.telegram_commands_version!=="2"){
+   await call("setMyCommands",{commands:[{command:"start",description:"Открыть KYRO MARKET"}]});
+   settings={...settings,telegram_commands_version:"2"};
+   await env.DB.prepare("INSERT INTO store_settings(store_id,settings_json) VALUES(?,?) ON CONFLICT(store_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(storeId,JSON.stringify(settings)).run();
+  }
+  if(settings.telegram_webhook_configured===true&&settings.telegram_webhook_url===webhookUrl)return;
   await call("setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"]});
   await call("setChatMenuButton",{menu_button:{type:"web_app",text:"Открыть магазин",web_app:{url:env.PUBLIC_APP_URL}}});
   await call("setMyCommands",{commands:[{command:"start",description:"Открыть KYRO MARKET"}]});
