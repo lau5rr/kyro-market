@@ -1,4 +1,5 @@
 name = "kyro-market"
+account_id = "5cd8a2a8f1e5f38c1a113acbcdc1fd69"
 main = "src/index.ts"
 compatibility_date = "2026-12-17"
 compatibility_flags = ["nodejs_compat"]
