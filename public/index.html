@@ -29,12 +29,12 @@
       <div class="section-head"><div><span class="eyebrow">ВЫБРАННОЕ ДЛЯ ВАС</span><h2>Популярное</h2></div><span class="muted" id="product-count"></span></div>
       <div class="product-grid" id="products"><div class="loading">Загружаем каталог…</div></div>
     </section>
-    <nav class="bottom-nav">
-      <button class="nav-item active" data-tab="home"><span>⌂</span>Главная</button>
-      <button class="nav-item" data-tab="catalog"><span>▦</span>Каталог</button>
-      <button class="nav-item" data-tab="favorites"><span>♡</span>Избранное</button>
-      <button class="nav-item" data-tab="cart"><span>▱</span>Корзина <i id="cart-count">0</i></button>
-      <button class="nav-item" data-tab="profile"><span>◯</span>Профиль</button>
+    <nav class="bottom-nav" aria-label="Основная навигация">
+      <button class="nav-item active" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Главная</span></button>
+      <button class="nav-item" data-tab="catalog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Каталог</span></button>
+      <button class="nav-item" data-tab="favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.7c0 5.2-8.8 11-8.8 11s-8.8-5.8-8.8-11A4.7 4.7 0 0 1 12 6.1a4.7 4.7 0 0 1 8.8 2.6Z"/></svg><span>Избранное</span></button>
+      <button class="nav-item" data-tab="cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2l2.2 11.2a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L21 8H6"/><circle cx="10" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg><span>Корзина</span><i id="cart-count">0</i></button>
+      <button class="nav-item" data-tab="profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/></svg><span>Профиль</span></button>
     </nav>
   </div>
   <div class="toast" id="toast"></div>
