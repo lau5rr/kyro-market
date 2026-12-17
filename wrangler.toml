@@ -17,3 +17,6 @@ migrations_dir = "migrations"
 [vars]
 APP_NAME = "KYRO MARKET"
 ENVIRONMENT = "production"
+
+[triggers]
+crons = ["* * * * *"]
