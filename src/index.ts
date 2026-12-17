@@ -259,7 +259,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
     .bind(crypto.randomUUID(),s.id,oid,i.product_id,i.variant_id,i.title,i.variant_title,i.price,i.quantity));
    stmts.push(env.DB.prepare("INSERT INTO order_events(id,store_id,order_id,old_status,new_status,actor_telegram_id) VALUES(?,?,?,NULL,'new',?)").bind(crypto.randomUUID(),s.id,oid,String(a.user.id)));
    stmts.push(env.DB.prepare("DELETE FROM cart_items WHERE store_id=? AND cart_id IN (SELECT id FROM carts WHERE store_id=? AND customer_id=?)").bind(s.id,s.id,cid));
-   stmts.push(env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?").bind(s.id,"new_order:"+oid,JSON.stringify({type:"new_order",order_id:oid,total,discount,customer_name:name}),s.id));
+   stmts.push(env.DB.prepare("INSERT INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM store_admins WHERE store_id=?").bind(s.id,"new_order:"+oid,JSON.stringify({type:"new_order",order_id:oid,total,discount,customer_name:name,phone,fulfillment_method:fulfill,delivery_address:address}),s.id));
    stmts.push(env.DB.prepare("INSERT OR IGNORE INTO notification_outbox(id,store_id,event_key,recipient_telegram_id,payload_json) SELECT lower(hex(randomblob(16))),?,?,telegram_id,? FROM customers WHERE id=? AND store_id=?").bind(s.id,"order_created:"+oid,JSON.stringify({type:"order_created",order_id:oid,total,discount}),cid,s.id));
    try{await env.DB.batch(stmts)}catch(e){const replay=await env.DB.prepare("SELECT id,status,total FROM orders WHERE store_id=? AND customer_id=? AND idempotency_key=?").bind(s.id,cid,key).first();if(replay)return json({ok:true,order:replay,replayed:true});throw e}return json({ok:true,order:{id:oid,status:"new",payment_status:"pending",subtotal:cart.subtotal,discount,total,currency:s.currency}})
   }
@@ -276,7 +276,7 @@ async function deliverNotifications(env:Env):Promise<void>{
   let message="Обновление заказа";
   try{
    const p=JSON.parse(row.payload_json||"{}");
-   if(p.type==="new_order")message="Новый заказ #"+String(p.order_id).slice(0,8)+"\nКлиент: "+String(p.customer_name||"Покупатель")+"\nСумма: "+new Intl.NumberFormat("ru-RU").format(Number(p.total)||0)+" ₽";
+   if(p.type==="new_order")message="Новый заказ #"+String(p.order_id).slice(0,8)+"\nКлиент: "+String(p.customer_name||"Покупатель")+"\nТелефон: "+String(p.phone||"не указан")+"\nПолучение: "+(p.fulfillment_method==="delivery"?"Доставка":"Самовывоз")+(p.delivery_address?"\nАдрес: "+String(p.delivery_address):"")+"\nСумма: "+new Intl.NumberFormat("ru-RU").format(Number(p.total)||0)+" ₽";
    else if(p.type==="order_created")message="Ваш заказ #"+String(p.order_id).slice(0,8)+" принят. Сумма: "+new Intl.NumberFormat("ru-RU").format(Number(p.total)||0)+" ₽";
    else if(p.type==="order_status")message="Заказ #"+String(p.order_id).slice(0,8)+"\nНовый статус: "+String(p.status||"обновлён");
   }catch{}
