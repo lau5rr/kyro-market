@@ -56,7 +56,7 @@ async function handle(req:Request,env:Env):Promise<Response>{
   const [variants,images,reviews,rating]=await Promise.all([
    env.DB.prepare("SELECT id,title,attributes_json,stock-reserved AS available FROM product_variants WHERE product_id=? AND store_id=?").bind(id,s.id).all(),
    env.DB.prepare("SELECT image_url,sort_order FROM product_images WHERE product_id=? AND store_id=? ORDER BY sort_order").bind(id,s.id).all(),
-   env.DB.prepare("SELECT r.rating,r.review_text,r.created_at,c.first_name FROM product_reviews r JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.product_id=? AND r.store_id=? AND r.is_approved=1 ORDER BY r.created_at DESC LIMIT 30").bind(id,s.id).all(),
+   env.DB.prepare("SELECT r.rating,r.review_text,r.is_approved,r.created_at,c.first_name FROM product_reviews r JOIN customers c ON c.id=r.customer_id AND c.store_id=r.store_id WHERE r.product_id=? AND r.store_id=? AND r.is_approved=1 ORDER BY r.created_at DESC LIMIT 30").bind(id,s.id).all(),
    env.DB.prepare("SELECT ROUND(AVG(rating),1) average,COUNT(*) count FROM product_reviews WHERE product_id=? AND store_id=? AND is_approved=1").bind(id,s.id).first()
   ]);
   return json({product,variants:variants.results,images:images.results,reviews:reviews.results,rating})
