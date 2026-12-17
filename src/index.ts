@@ -286,10 +286,31 @@ async function deliverNotifications(env:Env):Promise<void>{
   }
  }
 }
+async function ensureTelegramWebhook(env:Env):Promise<void>{
+ if(!env.BOT_TOKEN||!env.WEBHOOK_SECRET||!env.PUBLIC_APP_URL)return;
+ const storeId="store_kyro_demo",webhookUrl=env.PUBLIC_APP_URL.replace(/\/$/,"")+"/api/telegram/webhook";
+ try{
+  const row=await env.DB.prepare("SELECT settings_json FROM store_settings WHERE store_id=?").bind(storeId).first<{settings_json:string}>();
+  let settings:Record<string,unknown>={};
+  try{settings=JSON.parse(row?.settings_json||"{}")}catch{}
+  if(settings.telegram_webhook_configured===true&&settings.telegram_webhook_url===webhookUrl)return;
+  const call=async(method:string,payload:unknown)=>{
+   const response=await fetch("https://api.telegram.org/bot"+env.BOT_TOKEN+"/"+method,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+   const result=await response.json() as {ok?:boolean;description?:string};
+   if(!response.ok||!result.ok)throw new Error(method+": "+(result.description||"Telegram API error"));
+  };
+  await call("setWebhook",{url:webhookUrl,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message"]});
+  await call("setChatMenuButton",{menu_button:{type:"web_app",text:"Открыть магазин",web_app:{url:env.PUBLIC_APP_URL}}});
+  await call("setMyCommands",{commands:[{command:"start",description:"Открыть магазин"},{command:"id",description:"Мой Telegram ID"},{command:"help",description:"Помощь"}]});
+  const next={...settings,telegram_webhook_configured:true,telegram_webhook_url:webhookUrl,telegram_webhook_configured_at:new Date().toISOString()};
+  await env.DB.prepare("INSERT INTO store_settings(store_id,settings_json) VALUES(?,?) ON CONFLICT(store_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(storeId,JSON.stringify(next)).run();
+  console.log("Telegram webhook configured");
+ }catch(error){console.error("Telegram webhook auto-setup failed",error)}
+}
 export default {
  async fetch(req:Request,env:Env):Promise<Response>{
   try{const u=new URL(req.url);if(!u.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);return await handle(req,env)}
   catch(e){console.error("KYRO MARKET API error",e);if(e instanceof Error&&e.message.includes("INSUFFICIENT_STOCK"))return json({error:"Один из товаров уже закончился. Обновите корзину."},409);if(e instanceof Error&&e.message.includes("PRICE_CHANGED"))return json({error:"Цена товара изменилась. Обновите корзину и проверьте сумму."},409);if(e instanceof Error&&e.message.includes("PRODUCT_UNAVAILABLE"))return json({error:"Товар больше недоступен."},409);if(e instanceof Error&&e.message.includes("PROMO_UNAVAILABLE"))return json({error:"Промокод уже недействителен. Проверьте заказ."},409);return json({error:"Internal server error"},500)}
  },
- scheduled(_controller:ScheduledController,env:Env,ctx:ExecutionContext){ctx.waitUntil(deliverNotifications(env))}
+ scheduled(_controller:ScheduledController,env:Env,ctx:ExecutionContext){ctx.waitUntil(Promise.all([deliverNotifications(env),ensureTelegramWebhook(env)]))}
 };
