@@ -11,7 +11,7 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "kyro-market-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "4058e218-aae1-47ac-888b-7169ca37bc01"
 migrations_dir = "migrations"
 
 [vars]
