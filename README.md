@@ -67,6 +67,8 @@ API проверяет подпись Telegram `initData` на сервере. �
 Публичные:
 - `GET /api/health`
 - `GET /api/stores`
+- `POST /api/stores` (создание магазина владельцем из Telegram)
+- `GET /api/my-stores` (магазины текущего владельца)
 - `GET /api/store/:slug/products`
 - `GET /api/store/:slug/products/:productId`
 - `GET /api/store/:slug/categories`
