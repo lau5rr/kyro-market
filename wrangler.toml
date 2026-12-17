@@ -17,6 +17,7 @@ migrations_dir = "migrations"
 [vars]
 APP_NAME = "KYRO MARKET"
 ENVIRONMENT = "production"
+PUBLIC_APP_URL = "https://kyro-market.diniabariev.workers.dev"
 
 [triggers]
 crons = ["* * * * *"]
